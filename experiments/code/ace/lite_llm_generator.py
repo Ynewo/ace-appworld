@@ -1,4 +1,3 @@
-import inspect
 import os
 import time
 import uuid
@@ -49,11 +48,6 @@ RETRY_ERROR = (
     RateLimitError,
     UnprocessableEntityError,
 )
-CHAT_COMPLETION = {  # These are lambda so set environment variables take effect at runtime
-    "openai": lambda: OpenAI(api_key="9b419298-ffce-4d50-a42c-0b4a0b911a89", base_url="https://api.sambanova.ai/v1").chat.completions.create,
-    "litellm": lambda: litellm.completion,
-}
-
 def non_cached_chat_completion(
     completion_method: str,
     provider: str,
@@ -139,10 +133,6 @@ def non_cached_chat_completion(
             f"Invalid completion_method: {completion_method}. "
             "Valid values are: 'openai' or 'litellm'."
         )
-    # client = OpenAI(api_key="9b419298-ffce-4d50-a42c-0b4a0b911a89", base_url="https://api.sambanova.ai/v1")
-    # # completion = client.chat.completions.create(
-    # response = client.chat.completions.create(**kwargs)
-
     if provider.strip().lower() == "sambanova":
         from sambanova import SambaNova
         client = SambaNova()
@@ -150,8 +140,19 @@ def non_cached_chat_completion(
         from together import Together
         client = Together()
     elif provider.strip().lower() == "openai":
-        from openai import OpenAI
         client = OpenAI()
+    elif provider.strip().lower() == "siliconflow":
+        api_key = os.getenv("SILICONFLOW_API_KEY") or os.getenv("OPENAI_API_KEY")
+        if not api_key:
+            raise ValueError(
+                "SiliconFlow API key not found. Set SILICONFLOW_API_KEY "
+                "(or OPENAI_API_KEY for backward compatibility)."
+            )
+        base_url = os.getenv(
+            "SILICONFLOW_BASE_URL",
+            os.getenv("OPENAI_BASE_URL", "https://api.siliconflow.cn/v1"),
+        )
+        client = OpenAI(api_key=api_key, base_url=base_url)
     else:
         raise ValueError(
             f"Invalid provider: {provider}."
@@ -278,15 +279,6 @@ class LiteLLMGenerator:
             if "base_url" in generation_kwargs:
                 os.environ["OPENAI_BASE_URL"] = generation_kwargs.pop("base_url")
             generation_kwargs.pop("custom_llm_provider", None)
-        valid_generation_kwargs_keys = set(
-            inspect.signature(CHAT_COMPLETION[completion_method]()).parameters.keys()
-        )
-        invalid_keys = set(generation_kwargs.keys()) - valid_generation_kwargs_keys
-        # if invalid_keys:
-        #     raise ValueError(
-        #         f"Invalid generation kwargs: {invalid_keys}. "
-        #         f"Valid keys are: {valid_generation_kwargs_keys}"
-        #     )
         if "max_tokens" not in generation_kwargs and self.max_output_tokens:
             generation_kwargs["max_tokens"] = self.max_output_tokens
         generation_kwargs["completion_method"] = completion_method
